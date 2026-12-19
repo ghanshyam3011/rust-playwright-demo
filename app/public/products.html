@@ -1,0 +1,66 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Demo Shop - Products</title>
+    <link rel="stylesheet" href="/style.css" />
+  </head>
+  <body>
+    <nav>
+      <a href="/products.html">Products</a>
+      <a href="/cart.html">Cart (<span id="cart-count">0</span>)</a>
+    </nav>
+    <main>
+      <h1>Products</h1>
+      <input id="search" placeholder="Search products" aria-label="Search" />
+      <select id="category" aria-label="Category">
+        <option value="">All categories</option>
+        <option>books</option>
+        <option>games</option>
+        <option>garden</option>
+        <option>kitchen</option>
+        <option>laptops</option>
+        <option>phones</option>
+        <option>shoes</option>
+        <option>toys</option>
+      </select>
+      <table>
+        <thead>
+          <tr><th>Name</th><th>Category</th><th>Price</th><th></th></tr>
+        </thead>
+        <tbody id="rows"></tbody>
+      </table>
+      <p id="empty" hidden>No products found</p>
+    </main>
+    <script src="/app.js"></script>
+    <script>
+      const search = document.getElementById("search");
+      const category = document.getElementById("category");
+      const rows = document.getElementById("rows");
+      async function load() {
+        const qs = new URLSearchParams({ q: search.value, category: category.value });
+        const { items } = await (await fetch(`/api/products?${qs}`)).json();
+        rows.innerHTML = items
+          .map(
+            (p) => `<tr data-id="${p.id}"><td>${p.name}</td><td>${p.category}</td>
+              <td>$${p.price}</td><td><button data-add="${p.id}">Add to cart</button></td></tr>`,
+          )
+          .join("");
+        document.getElementById("empty").hidden = items.length > 0;
+      }
+      search.addEventListener("input", load);
+      category.addEventListener("change", load);
+      rows.addEventListener("click", async (e) => {
+        const id = e.target.dataset.add;
+        if (!id) return;
+        await fetch("/api/cart", {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ id: Number(id) }),
+        });
+        refreshCount();
+      });
+      load();
+    </script>
+  </body>
+</html>

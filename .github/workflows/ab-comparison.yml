@@ -1,0 +1,104 @@
+name: A/B comparison (plain Node vs Rust-powered tooling)
+
+# Runs the same pipeline (install -> lint/format -> type-check -> Playwright -> report analysis)
+# with two toolchains. Every (pipeline, repeat) pair is its own job on its own runner VM, and the
+# final job reports medians plus min-max ranges, because a single run on a shared VM is too noisy
+# to trust.
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - ".github/workflows/ab-comparison.yml"
+      - "scripts/**"
+      - "report-tool/**"
+      - "tools-*/**"
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ab-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  measure:
+    name: ${{ matrix.pipeline }} #${{ matrix.run }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        pipeline: [baseline, rust]
+        run: [1, 2, 3, 4, 5]
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+          cache-dependency-path: |
+            package-lock.json
+            tools-baseline/package-lock.json
+            tools-rust/package-lock.json
+
+      # Rust is only needed by the "rust" pipeline (custom report analyzer).
+      - name: Install Rust toolchain
+        if: matrix.pipeline == 'rust'
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache Rust build
+        if: matrix.pipeline == 'rust'
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: report-tool
+
+      - name: Build Rust report analyzer
+        if: matrix.pipeline == 'rust'
+        working-directory: report-tool
+        run: |
+          start=$(date +%s%3N)
+          cargo build --release --locked
+          echo "RUST_BUILD_MS=$(( $(date +%s%3N) - start ))" >> "$GITHUB_ENV"
+
+      # --- shared setup, not part of the measurement ---
+      - run: npm ci --no-audit --no-fund
+      - run: npx playwright install --with-deps chromium
+      - name: Generate the synthetic 200k-test report
+        run: node scripts/gen-synthetic-report.mjs results/synthetic-report.json 200000
+
+      # --- the measured pipeline ---
+      - name: Run pipeline
+        run: node scripts/ci-run.mjs ${{ matrix.pipeline }} ${{ matrix.run }}
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ab-${{ matrix.pipeline }}-${{ matrix.run }}
+          path: results/ci-*.json
+          if-no-files-found: error
+
+  compare:
+    name: Compare results
+    needs: measure
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: ab-*
+          merge-multiple: true
+          path: ab-results
+      - name: Build the comparison (also written to the job summary)
+        run: node scripts/ci-compare.mjs ab-results
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ab-comparison
+          path: |
+            ab-results/ab-comparison.md
+            ab-results/ab-comparison.json

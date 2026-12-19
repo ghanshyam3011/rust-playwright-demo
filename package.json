@@ -1,0 +1,17 @@
+{
+  "name": "rust-playwright-demo",
+  "private": true,
+  "type": "module",
+  "description": "Playwright regression suite used to compare a plain Node toolchain with a Rust-powered one",
+  "scripts": {
+    "app": "node app/server.mjs",
+    "test": "playwright test",
+    "typecheck": "tsc --noEmit",
+    "bench": "node scripts/bench.mjs"
+  },
+  "devDependencies": {
+    "@playwright/test": "^1.49.0",
+    "@types/node": "^20.14.0",
+    "typescript": "^5.6.0"
+  }
+}

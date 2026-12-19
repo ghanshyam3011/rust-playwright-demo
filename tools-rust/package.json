@@ -1,0 +1,8 @@
+{
+  "name": "tools-rust",
+  "private": true,
+  "description": "Rust-powered lint/format toolchain: Biome (a single prebuilt Rust binary)",
+  "devDependencies": {
+    "@biomejs/biome": "^2.0.0"
+  }
+}

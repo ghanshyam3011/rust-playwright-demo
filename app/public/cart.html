@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Demo Shop - Cart</title>
+    <link rel="stylesheet" href="/style.css" />
+  </head>
+  <body>
+    <nav>
+      <a href="/products.html">Products</a>
+      <a href="/cart.html">Cart (<span id="cart-count">0</span>)</a>
+    </nav>
+    <main>
+      <h1>Your cart</h1>
+      <ul id="items"></ul>
+      <p>Total: <strong id="total">$0</strong></p>
+      <p id="empty" hidden>Your cart is empty</p>
+    </main>
+    <script src="/app.js"></script>
+    <script>
+      const list = document.getElementById("items");
+      async function render() {
+        const { items } = await (await fetch("/api/cart")).json();
+        list.innerHTML = items
+          .map((p) => `<li data-id="${p.id}">${p.name} - $${p.price} <button data-remove="${p.id}">Remove</button></li>`)
+          .join("");
+        document.getElementById("total").textContent = `$${items.reduce((s, p) => s + p.price, 0)}`;
+        document.getElementById("empty").hidden = items.length > 0;
+        refreshCount();
+      }
+      list.addEventListener("click", async (e) => {
+        const id = e.target.dataset.remove;
+        if (!id) return;
+        await fetch(`/api/cart?id=${id}`, { method: "DELETE" });
+        render();
+      });
+      render();
+    </script>
+  </body>
+</html>
