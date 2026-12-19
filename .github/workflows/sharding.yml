@@ -3,7 +3,7 @@ name: Playwright sharding (1 job vs 4 shards)
 # Runs the same Playwright tests twice in parallel:
 #   - "unsharded": everything in one job
 #   - "shard N/4": the suite split across four jobs with --shard, then the blob reports are merged
-# The "merge reports" job writes a comparison (test time, setup time, wall-clock, billed minutes)
+# The "compare" job writes a comparison (test time, setup time, wall-clock, billed minutes)
 # to the run summary and checks that both ways executed exactly the same number of tests.
 on:
   workflow_dispatch:
@@ -78,14 +78,13 @@ jobs:
           path: blob-report
           retention-days: 7
 
+  # Merging only waits for the shards, so the sharded path is timed fairly.
   merge:
     name: merge reports
-    needs: [unsharded, sharded]
+    needs: sharded
     if: ${{ !cancelled() }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
-    env:
-      GH_TOKEN: ${{ github.token }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -99,10 +98,6 @@ jobs:
           pattern: blob-report-*
           path: all-blob-reports
           merge-multiple: true
-      - uses: actions/download-artifact@v4
-        with:
-          name: unsharded-json
-          path: unsharded
 
       - name: Merge reports
         run: |
@@ -111,11 +106,38 @@ jobs:
 
       - uses: actions/upload-artifact@v4
         with:
+          name: merged-json
+          path: merged.json
+      - uses: actions/upload-artifact@v4
+        with:
           name: playwright-html-report
           path: playwright-report
           retention-days: 14
 
+  # Needs both paths to be finished, then compares them.
+  compare:
+    name: compare
+    needs: [unsharded, merge]
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - uses: actions/download-artifact@v4
+        with:
+          name: unsharded-json
+          path: unsharded
+      - uses: actions/download-artifact@v4
+        with:
+          name: merged-json
+          path: merged
+
       - name: Compare (written to the run summary)
         run: |
           gh api "repos/${{ github.repository }}/actions/runs/${{ github.run_id }}/jobs?per_page=100" > jobs.json
-          node scripts/shard-summary.mjs jobs.json unsharded/unsharded.json merged.json
+          node scripts/shard-summary.mjs jobs.json unsharded/unsharded.json merged/merged.json
