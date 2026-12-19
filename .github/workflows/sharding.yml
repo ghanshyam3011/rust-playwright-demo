@@ -1,0 +1,121 @@
+name: Playwright sharding (1 job vs 4 shards)
+
+# Runs the same Playwright tests twice in parallel:
+#   - "unsharded": everything in one job
+#   - "shard N/4": the suite split across four jobs with --shard, then the blob reports are merged
+# The "merge reports" job writes a comparison (test time, setup time, wall-clock, billed minutes)
+# to the run summary and checks that both ways executed exactly the same number of tests.
+on:
+  workflow_dispatch:
+    inputs:
+      scale:
+        description: "Extra generated tests added to the 32 real ones (more tests = sharding pays off more)"
+        default: "600"
+  push:
+    branches: [main]
+    paths:
+      - ".github/workflows/sharding.yml"
+      - "scripts/shard-summary.mjs"
+      - "tests/scale.spec.ts"
+
+permissions:
+  contents: read
+  actions: read # lets the summary job read job/step timings
+
+concurrency:
+  group: sharding-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  SCALE_TESTS: ${{ inputs.scale || '600' }}
+  CI: "1"
+
+jobs:
+  unsharded:
+    name: unsharded
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+      - run: npm ci --no-audit --no-fund
+      - run: npx playwright install --with-deps chromium
+      - name: Run Playwright tests
+        run: npx playwright test
+        env:
+          PW_JSON_REPORT: results/unsharded.json
+      - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() }}
+        with:
+          name: unsharded-json
+          path: results/unsharded.json
+
+  sharded:
+    name: shard ${{ matrix.shard }}/${{ strategy.job-total }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+      - run: npm ci --no-audit --no-fund
+      - run: npx playwright install --with-deps chromium
+      - name: Run Playwright tests
+        run: npx playwright test --shard=${{ matrix.shard }}/${{ strategy.job-total }} --reporter=blob
+      - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() }}
+        with:
+          name: blob-report-${{ matrix.shard }}
+          path: blob-report
+          retention-days: 7
+
+  merge:
+    name: merge reports
+    needs: [unsharded, sharded]
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+      - run: npm ci --no-audit --no-fund
+
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: blob-report-*
+          path: all-blob-reports
+          merge-multiple: true
+      - uses: actions/download-artifact@v4
+        with:
+          name: unsharded-json
+          path: unsharded
+
+      - name: Merge reports
+        run: |
+          PLAYWRIGHT_JSON_OUTPUT_NAME=merged.json npx playwright merge-reports --reporter=json ./all-blob-reports
+          npx playwright merge-reports --reporter=html ./all-blob-reports
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: playwright-html-report
+          path: playwright-report
+          retention-days: 14
+
+      - name: Compare (written to the run summary)
+        run: |
+          gh api "repos/${{ github.repository }}/actions/runs/${{ github.run_id }}/jobs?per_page=100" > jobs.json
+          node scripts/shard-summary.mjs jobs.json unsharded/unsharded.json merged.json

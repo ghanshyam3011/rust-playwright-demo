@@ -14,6 +14,11 @@ on:
       - "tools-*/**"
   push:
     branches: [main]
+    paths:
+      - ".github/workflows/ab-comparison.yml"
+      - "scripts/**"
+      - "report-tool/**"
+      - "tools-*/**"
 
 permissions:
   contents: read

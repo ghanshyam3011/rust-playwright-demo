@@ -38,3 +38,13 @@ min-max per stage) to the run's **Summary** page, flagging differences whose ran
 - `scripts/ci-run.mjs` = one job's measured run, `scripts/ci-compare.mjs` = aggregation.
 - Install is measured with both a warm npm cache (what CI normally has) and a cold one.
 - Locally: `node scripts/ci-run.mjs baseline 1`, `node scripts/ci-run.mjs rust 1`, then `node scripts/ci-compare.mjs results`.
+
+## Playwright sharding workflow
+`.github/workflows/sharding.yml` runs the same tests as **one job** and as **four `--shard` jobs**, merges the
+blob reports into one HTML report, checks that both ways ran the same number of tests, and writes a comparison
+(test time, setup time, wall-clock, billed runner time) to the run summary.
+
+- Run it from **Actions -> Playwright sharding -> Run workflow**. The `scale` input adds generated tests
+  (`SCALE_TESTS`, default 600) so there is enough test time for sharding to matter. The 32 real tests alone
+  take about 6 s, less than a single job's setup.
+- Locally: `SCALE_TESTS=600 npx playwright test --shard=1/4`
