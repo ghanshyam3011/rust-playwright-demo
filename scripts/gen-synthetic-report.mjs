@@ -1,7 +1,8 @@
 // Generates a large *synthetic* Playwright-style JSON report (deterministic) so we can see how
 // report processing scales: think "a year of CI history merged into one file".
 // usage: node gen-synthetic-report.mjs <out.json> [numberOfTests]
-import { createWriteStream } from "node:fs";
+import { createWriteStream, mkdirSync } from "node:fs";
+import { dirname } from "node:path";
 
 const out = process.argv[2];
 const N = Number(process.argv[3] || 200_000);
@@ -20,6 +21,7 @@ const rand = () => {
 
 const FILES = 400;
 const perFile = Math.ceil(N / FILES);
+mkdirSync(dirname(out), { recursive: true });
 const stream = createWriteStream(out);
 stream.write('{"config":{},"suites":[');
 let written = 0;
